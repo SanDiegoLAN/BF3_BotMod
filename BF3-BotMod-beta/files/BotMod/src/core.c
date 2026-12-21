@@ -449,7 +449,7 @@ static unsigned fb_count(void *arr)
 // ---- Loadout library: one captured loadout per team + kit (class), persisted to BotMod_loadouts.txt ----
 // Unlock message: +0x38 kit asset (e.g. Gameplay/Kits/USSupport), +0x3c appearance array, +0x40 specialization array.
 // Weapon message:  +0x38 slot index, +0x3c weapon unlock asset, +0x40 attachment array.
-#define MAX_LOADOUTS 16
+#define MAX_LOADOUTS 256
 typedef struct Loadout {
     int team;
     char kit[64];
@@ -529,7 +529,7 @@ static void save_loadouts(void)
 
 // ---- Asset lookup by name (asset addresses change between server runs and levels) ----
 // Pass 1 finds each name string in memory; pass 2 finds objects whose +0x08 points at one of those strings.
-#define MAX_FIXUPS 1024
+#define MAX_FIXUPS 8192
 typedef struct Fixup { void **slot; char name[160]; int loadout; unsigned vtable; } Fixup;   // vtable 0 = any engine object
 
 static void resolve_assets(Fixup *fx, int n)
@@ -702,12 +702,12 @@ static void load_loadouts(void)
     if (!f) { bot_log("loadouts: no %s yet", path); return; }
     static Fixup fx[MAX_FIXUPS];
     int nfx = 0, bad[MAX_LOADOUTS] = {0};
-    static unsigned *xuSlot[1024], *xuBase[1024];   // kitextra "unlock" entries (left out where not loaded) - one per line x kit (64 ran out
+    static unsigned *xuSlot[4096], *xuBase[4096];   // kitextra "unlock" entries (left out where not loaded) - one per line x kit (64 ran out
                                                     //  after 6 lines of 10 kits: every later unlock - IFV/AAV/TD smoke, the coax guns - silently missing, 2026-10-26)
     int nxu = 0;
-    static void *xsHold[64];   // kitextra slot items: the slot's own item, looked up as the fallback
-    static void **xsSlot[64];
-    static char xsName[64][96];   // (which item, for the log)
+    static void *xsHold[256];   // kitextra slot items: the slot's own item, looked up as the fallback
+    static void **xsSlot[256];
+    static char xsName[256][96];   // (which item, for the log)
     int nxs = 0;
     LoadoutLib *lib = loadout_lib();
     lib->count = 0;
@@ -859,7 +859,7 @@ static void load_loadouts(void)
                 none[0] = 0;
                 *(void **)(m + 0x40) = (void *)(none + 1);
                 for (int q = 0; q < nfx; q++)   // the slot's own item: looked up into a holder - the fallback if the new item is not
-                    if (fx[q].slot == (void **)(m + 0x3c) && nxs < 64) {   // loaded on this level (the Igla is not on Shield: the whole RU
+                    if (fx[q].slot == (void **)(m + 0x3c) && nxs < 256) {   // loaded on this level (the Igla is not on Shield: the whole RU
                         xsHold[nxs] = (void *)-1; fx[q].slot = &xsHold[nxs];     // Support kit was skipped, 2026-10-16)
                         xsSlot[nxs] = (void **)(m + 0x3c);
                         snprintf(xsName[nxs], sizeof xsName[nxs], "team %d %s slot %d: %s", X->team, kit_class(X->kit), slot, asset); nxs++;
@@ -1088,7 +1088,6 @@ static int apply_loadout(char *bot, int idx)
     }
     kit_unlocks_fit(L);
     memcpy(msg, L->unlockMsg, KIT_MSG_SIZE);
-    if (strstr(L->kit, "#Pilot") && (L->team == 1 || L->team == 2) && g_pilotApp[L->team]) *(void **)(msg + 0x3c) = g_pilotApp[L->team];   // (the pilot outfit)
     ((PlayerMsg_t)ADDR_PLAYER_SELECT_UNLOCKS)(bot, msg);
     return 1;
 }
@@ -1106,21 +1105,25 @@ static const char *bot_role_class(const char *name)
 
 // Loadout for the bot: its role's class for its team if captured, otherwise cycle through the team's loadouts (-1 = none).
 static int team_faction(int team);
-static int pick_loadout(char *bot)
-{
+static int pick_loadout(char *bot) {
     LoadoutLib *lib = loadout_lib();
-    int team = team_faction(player_team(bot)), nth = 0, candidates[MAX_LOADOUTS], nc = 0;   // (teams 3 / 4: their faction's kits)
-    const char *role = bot_role_class(bot + OFF_PLAYER_ONLINE_NAME);
-    if (role && !strcmp(role, "Pilot")) {   // a Pilot kit for its team ("...#Pilot"), else the Engineer's
-        for (int i = 0; i < lib->count; i++) if (lib->l[i].team == team && lib->l[i].nWeapons && strstr(lib->l[i].kit, "#Pilot")) return i;
-        role = "Engineer";
-    }
-    if (role)
+    if (!bot || lib->count <= 0) return -1;
+    int team = team_faction(player_team(bot));
+    const char *name = (const char *)(bot + OFF_PLAYER_ONLINE_NAME);
+    const char *role = bot_role_class(name);
+    int wantPilot = strstr(name, "Pilot") != NULL;
+    int m[MAX_LOADOUTS], n = 0;
+
+    if (wantPilot) role = "Engineer";
+    if (role) {
         for (int i = 0; i < lib->count; i++)
-            if (lib->l[i].team == team && lib->l[i].nWeapons && !strcmp(kit_class(lib->l[i].kit), role)) return i;
-    for (int i = 0; i < H->botCount && H->bots[i] != bot; i++) if (player_team(H->bots[i]) == team) nth++;
-    for (int i = 0; i < lib->count; i++) if (lib->l[i].team == team && lib->l[i].nWeapons) candidates[nc++] = i;
-    return nc ? candidates[nth % nc] : -1;
+            if (lib->l[i].team == team && lib->l[i].nWeapons && !strchr(lib->l[i].kit, '#')
+                && !strcmp(kit_class(lib->l[i].kit), role)) m[n++] = i;
+        if (n > 0) return m[rand() % n];
+    }
+    for (int i = 0; i < lib->count; i++)
+        if (lib->l[i].team == team && lib->l[i].nWeapons && !strchr(lib->l[i].kit, '#')) m[n++] = i;
+    return n > 0 ? m[rand() % n] : 0;
 }
 
 static unsigned char g_fightSlot[MAX_BOTS];
@@ -4303,10 +4306,19 @@ static float g_gunMaxLevel = 1.0f, g_gunFeedFwd = 1.5f;   // console: gunmax <le
 // Pilots: tank / jet crews that never get out - they hold, fight and move on from inside the vehicle and leave it only by
 // dying with it. A bot is a Pilot when its name says so, or when switched on at the console ("pilot <bot#> 1").
 static unsigned char g_pilotOn[MAX_BOTS], g_pilotForceExit;
+static int roster_ordinal(const char *name);
+static int roster_is_pilot(int k);
+static int roster_team_role(int team);
 static int is_pilot(int i)
 {
     if (i < 0 || i >= H->botCount) return 0;
-    return g_pilotOn[i] || strstr((char *)H->bots[i] + OFF_PLAYER_ONLINE_NAME, "Pilot") != NULL;
+    if (g_pilotOn[i]) return 1;
+    const char *nm = (char *)H->bots[i] + OFF_PLAYER_ONLINE_NAME;
+    if (strstr(nm, "Pilot") != NULL) return 1;
+    int t = player_team(H->bots[i]);
+    if (roster_team_role(t) == 4) return 1;
+    int k = roster_ordinal(nm);
+    return k >= 0 && roster_is_pilot(k);
 }   // a bot put in a driver's seat to drive (its inputs go to the vehicle)
 static int vehicle_seats(char *veh, char ***out)
 {
@@ -7122,7 +7134,7 @@ static int pack_kind(char *pack, char *owner)
     for (int k = 0; k < 16; k++) if (g_packData[k] == data) return g_packKind[k];
     if (!owner || !is_bot(owner)) return 0;
     const char *n = owner + OFF_PLAYER_ONLINE_NAME;
-    int kind = strstr(n, "Medic") ? PACK_HEAL : strstr(n, "Support") ? PACK_AMMO : 0;
+    int kind = (strstr(n, "Medic") || strstr(n, "Assault")) ? PACK_HEAL : strstr(n, "Support") ? PACK_AMMO : 0;
     if (kind) {
         static int next;
         g_packData[next] = data; g_packKind[next] = kind; next = (next + 1) % 16;
@@ -13619,13 +13631,13 @@ __declspec(dllexport) void botmod_command(char *line)
         bot_log("loadouts: reloading in the background");
     } else if (!strcmp(line, "roster")) {
         // 4 bots per team named by role; creates whichever are missing.
-        static const char *roles[4] = {"Medic", "Engineer", "Support", "Recon"};
+        static const char *roles[4] = {"Assault", "Engineer", "Support", "Recon"};
         static const char *tag[3] = {"", "US", "RU"};
         char *pm = player_manager();
         for (int team = 1; team <= 2; team++) {
             for (int r = 0; r < 4; r++) {
                 char name[32];
-                snprintf(name, sizeof name, "[BOT] %s %s", roles[r], tag[team]);
+                snprintf(name, sizeof name, "[BOT] %s %s", tag[team], roles[r]);
                 if (find_player(name)) continue;
                 // (renaming an existing bot re-registers its network ghost and trips an engine assert: only create)
                 {
@@ -15703,13 +15715,13 @@ static void readd_bots(void)
 // "[BOT] Medic US", "[BOT] Engineer US", ... then "[BOT] Medic US 2" ... Bots above the count are benched (AI off,
 // dead); bots are never removed from the server. host->reserved: 320 wanted count (0 = default 8), 324 paused.
 #define DEFAULT_BOT_COUNT 8
-static const char *kRoleNames[4] = {"Medic", "Engineer", "Support", "Recon"};
+static const char *kRoleNames[4] = {"Assault", "Engineer", "Support", "Recon"};
 static int *wanted_bots(void) { return (int *)(H->reserved + 320); }
 static int *bots_paused(void) { return (int *)(H->reserved + 324); }
 static int *roster_mode(void) { return (int *)(H->reserved + 332); }   // 0 the usual mix, 1 one role per team (rostermode <US role> [<RU role>])
 static int *roster_roles(void) { return (int *)(H->reserved + 336); }   // [0] US, [1] RU: 0 Medic 1 Engineer 2 Support 3 Recon 4 Pilot
 // (the user, 2026-10-20: "rostermode recon" for a sniper war; "rostermode support pilot" - Supports v Pilots to test the Stinger)
-static const char *roster_role_name(int r) { static const char *n[6] = {"Medic", "Engineer", "Support", "Recon", "Pilot", "none"}; return r >= 0 && r < 6 ? n[r] : "?"; }
+static const char *roster_role_name(int r) { static const char *n[6] = {"Assault", "Engineer", "Support", "Recon", "Pilot", "none"}; return r >= 0 && r < 6 ? n[r] : "?"; }
 static int roster_team_role(int team) { team = team_faction(team); return *roster_mode() == 1 && (team == 1 || team == 2) ? roster_roles()[team - 1] : -1; }
 static int g_rosterAuto;   // manage the roster (autoroster on, or a count was set)
 
@@ -15768,48 +15780,77 @@ static int roster_class_bit(int team, int k)   // (a pilot counts as the squad's
     return roster_is_pilot(k) ? 1 << 1 : 1 << (k % 4);
 }
 
+static int roster_tail_num(const char *name)
+{
+    const char *sp = strrchr(name, ' ');
+    return (sp && sp[1] >= '0' && sp[1] <= '9') ? atoi(sp + 1) : 0;
+}
+
 static void roster_name(int team, int k, char *out, int n)
 {
     const char *side = team_side(team);
-    if (roster_team_role(team) < 0 && roster_is_pilot(k)) {
-        int num = roster_all_pilots() ? k + 1 : k / 5 + 1;
-        if (num == 1) snprintf(out, n, "[BOT] Pilot %s", side);
-        else snprintf(out, n, "[BOT] Pilot %s %d", side, num);
+    if (roster_team_role(team) >= 0) {   // one role: "[BOT] US Recon", "[BOT] US Recon 2", ... (Pilot -> Engineer)
+        int rr = roster_team_role(team);
+        const char *rn = rr == 4 ? "Engineer" : roster_role_name(rr);
+        if (k == 0) snprintf(out, n, "[BOT] %s %s", side, rn); else snprintf(out, n, "[BOT] %s %s %d", side, rn, k + 1);
         return;
     }
-    if (roster_team_role(team) >= 0) {   // one role: "[BOT] Recon US", "[BOT] Recon US 2", ...
-        const char *rn = roster_role_name(roster_team_role(team));
-        if (k == 0) snprintf(out, n, "[BOT] %s %s", rn, side); else snprintf(out, n, "[BOT] %s %s %d", rn, side, k + 1);
+    if (team_count() == 2) {
+        if (roster_all_pilots()) {
+            if (k == 0) snprintf(out, n, "[BOT] %s Engineer", side);
+            else snprintf(out, n, "[BOT] %s Engineer %d", side, k + 1);
+            return;
+        }
+        int blk = k / 5, rem = k % 5;
+        if (rem == 1 || rem == 4) {
+            int enum_idx = blk * 2 + (rem == 4 ? 2 : 1);
+            if (enum_idx == 1) snprintf(out, n, "[BOT] %s Engineer", side);
+            else snprintf(out, n, "[BOT] %s Engineer %d", side, enum_idx);
+            return;
+        }
+        int r = rem == 0 ? 0 : rem;   // 0->Assault, 2->Support, 3->Recon
+        int num = blk + 1;
+        if (num == 1) snprintf(out, n, "[BOT] %s %s", side, kRoleNames[r]);
+        else snprintf(out, n, "[BOT] %s %s %d", side, kRoleNames[r], num);
         return;
     }
-    if (k < 4) snprintf(out, n, "[BOT] %s %s", kRoleNames[k % 4], side);
-    else snprintf(out, n, "[BOT] %s %s %d", kRoleNames[k % 4], side, k / 4 + 1);
+    if (k < 4) snprintf(out, n, "[BOT] %s %s", side, kRoleNames[k % 4]);
+    else snprintf(out, n, "[BOT] %s %s %d", side, kRoleNames[k % 4], k / 4 + 1);
 }
 
 // Position of a bot in its team's roster (from its name), -1 if it is not a roster bot.
 static int roster_ordinal(const char *name)
 {
-    const char *after = NULL;
-    int nteam = name_team(name, &after);
+    int nteam = name_team(name, NULL);
     if (!nteam) return -1;
     if (nteam > team_count()) return strstr(name, "[BOT] ") == name ? 1000 : -1;   // (a team this mode does not have: goes)
+    int num = roster_tail_num(name);
     if (*roster_mode() == 1) {   // one role per team: any other role is over the count (goes)
-        const char *p = strstr(name, roster_role_name(roster_team_role(nteam)));
+        int rr = roster_team_role(nteam);
+        const char *rn = rr == 4 ? "Engineer" : roster_role_name(rr);
+        const char *p = strstr(name, rn);
         if (!p) return strstr(name, "[BOT] ") == name ? 1000 : -1;
-        int num = atoi(after);
         return num > 1 ? num - 1 : 0;
     }
-    const char *pp = strstr(name, "Pilot");
-    if (pp) {
-        int num = atoi(after);
-        if (num < 1) num = 1;
-        if (roster_all_pilots()) return num - 1;
-        return num * 5 - 1;
+    if (team_count() == 2) {
+        if (strstr(name, "Engineer")) {
+            int idx = num < 1 ? 1 : num;
+            if (roster_all_pilots()) return idx - 1;
+            int blk = (idx - 1) / 2;
+            return blk * 5 + ((idx % 2 == 0) ? 4 : 1);
+        }
+        for (int r = 0; r < 4; r++) {
+            if (r == 1) continue;
+            const char *p = strstr(name, kRoleNames[r]);
+            if (!p) continue;
+            int blk = num > 1 ? num - 1 : 0;
+            return blk * 5 + r;
+        }
+        return -1;
     }
     for (int r = 0; r < 4; r++) {
         const char *p = strstr(name, kRoleNames[r]);
         if (!p) continue;
-        int num = atoi(after);
         return r + 4 * (num > 1 ? num - 1 : 0);
     }
     return -1;
