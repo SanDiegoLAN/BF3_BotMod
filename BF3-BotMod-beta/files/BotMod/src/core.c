@@ -24507,7 +24507,15 @@ __declspec(dllexport) void botmod_tick(void)
             if (!released[i]) { released[i] = 1; int held = 0; for (int k = 0; k < MAX_PRESSES; k++) if (g_press[i][k].frames > 0 && g_press[i][k].action == EIA_FIRE) held = 1;
                                 if (!held) ((SetLevel_t)ADDR_ENTRYINPUT_SET_LEVEL)(in, EIA_FIRE, 0.0f); }
         }
-        if (H->frame < g_sprintUntil[i]) { *(unsigned *)((char *)in + OFF_INPUT_FLAGS_A) |= SPRINT_BIT_A; *(unsigned *)((char *)in + OFF_INPUT_FLAGS_B) |= SPRINT_BIT_B; }
+        if (H->frame < g_sprintUntil[i]) {
+            ((SetLevel_t)ADDR_ENTRYINPUT_SET_LEVEL)(in, 32, 1.0f);
+            *(unsigned *)((char *)in + OFF_INPUT_FLAGS_A) |= SPRINT_BIT_A;
+            *(unsigned *)((char *)in + OFF_INPUT_FLAGS_B) |= SPRINT_BIT_B;
+        } else {
+            ((SetLevel_t)ADDR_ENTRYINPUT_SET_LEVEL)(in, 32, 0.0f);
+            *(unsigned *)((char *)in + OFF_INPUT_FLAGS_A) &= ~SPRINT_BIT_A;
+            *(unsigned *)((char *)in + OFF_INPUT_FLAGS_B) &= ~SPRINT_BIT_B;
+        }
         if (g_interactHold[i]) {   // (E held, as a human's: both bits, and the seconds held)
             g_interactHold[i]--;
             *(unsigned *)((char *)in + OFF_INPUT_FLAGS_A) |= 0x02000000u; *(unsigned *)((char *)in + OFF_INPUT_FLAGS_B) |= 0x20u;
@@ -24518,7 +24526,6 @@ __declspec(dllexport) void botmod_tick(void)
             g_interactStart[i] = 0;
             *(float *)((char *)in + 0x10 + 45 * 4) = 0; *(float *)((char *)in + 0x10 + 57 * 4) = 0;
         }
-        else { *(unsigned *)((char *)in + OFF_INPUT_FLAGS_A) &= ~SPRINT_BIT_A; *(unsigned *)((char *)in + OFF_INPUT_FLAGS_B) &= ~SPRINT_BIT_B; }
         if (g_steadyBit[i] > 0) { g_steadyBit[i]--; *(unsigned *)((char *)in + OFF_INPUT_FLAGS_B) |= SPRINT_BIT_B; }
         if (g_inValFrames[i] > 0) { g_inValFrames[i]--; *(unsigned *)((char *)in + g_inValOff[i]) = g_inValVal[i]; }
         if (g_inBit[i] > 0) { if (--g_inBit[i]) *(unsigned *)((char *)in + OFF_INPUT_FLAGS_A) |= g_inBitMask[i]; else *(unsigned *)((char *)in + OFF_INPUT_FLAGS_A) &= ~g_inBitMask[i]; }
