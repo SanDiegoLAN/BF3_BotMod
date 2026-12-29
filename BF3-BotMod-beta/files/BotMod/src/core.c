@@ -16113,7 +16113,7 @@ static void roster_tick(void)
 // the moment its team is so full that a human slot is taken (a human joined), it leaves (before any roster bot does).
 // Its gun destroyed: it stays (dead) and gets back in when the gun respawns.
 #define AA_JOIN_DELAY_FRAMES (60 * 30)
-static int g_aaOff;   // "aa off" (the user, 2026-10-23 - trailer filming): no AA Defense bots until "aa on"
+static int g_aaOff = 1;   // "aa off" (the user, 2026-10-23 - trailer filming): no AA Defense bots until "aa on"
 static void aa_tick(void)
 {
     if (H->frame % 30 != 23) return;
