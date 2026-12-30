@@ -48,5 +48,6 @@ sudo pacman -S mingw-w64-gcc
 
 ### 2. Compile `BotModCore.dll`
 ```bash
-i686-w64-mingw32-gcc -O1 -mstackrealign -mno-sse -mno-sse2 -fno-strict-aliasing -fno-omit-frame-pointer -Wall -shared -static-libgcc -o BotModCore.dll src/core.c src/nav.c src/chat.c -lws2_32
+mkdir out
+i686-w64-mingw32-gcc -O1 -mstackrealign -mno-sse -mno-sse2 -fno-strict-aliasing -fno-omit-frame-pointer -Wall -shared -static-libgcc -o out/BotModCore.dll src/core.c src/nav.c src/chat.c -lws2_32
 ```
