@@ -1,11 +1,6 @@
 # <class> <slot> <asset> - an item in a slot for every bot kit of that class (slot 1 = pistol)
 # <class|*> perk <asset>   - the kit's specialization (perk)
 # <class|*> unlock <asset> - one more unlock for the kit (vehicle unlocks: e.g. the jet flare launcher)
-Engineer 1 Weapons/Gadgets/M15/U_M15
-Recon 5 Weapons/Gadgets/Claymore/U_Claymore
-Recon 1 Weapons/UMP45/U_UMP45
-Support:1 1 Weapons/SMAW/U_SMAW
-Support:2 1 Weapons/RPG7/U_RPG7
 * perk Persistence/Unlocks/Soldiers/Specializations/AmmoBoostL1
 * unlock Persistence/Unlocks/Vehicles/JetFlareLauncher
 * unlock Persistence/Unlocks/Vehicles/JetHeatseekerStance

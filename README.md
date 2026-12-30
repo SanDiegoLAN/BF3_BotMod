@@ -4,13 +4,21 @@ AI bots for **Battlefield 3 dedicated servers** (`bf3_server_Final.exe`, offline
 
 The bots fill your server and play the mode on their own. They take objectives, drive and fly vehicles, and revive, heal and resupply each other. They also answer your in-game commands ("Get in", "Need medic", "Need ammo", "Get out").
 
+---
+
+Supported maps:
+
+All of the base game maps as well as the maps from DLC 1, DLC 3, and DLC 5.
+
 Supported modes:
 
-- Conquest (Large and Assault)
-- Rush, which runs from the first round with no human on the server
+- Conquest (all variations)
+- Rush (Damavand Peak and Seine Crossing are not supported for Rush)
 - Capture the Flag
 - Air Superiority
 - Tank Superiority
+
+---
 
 ## Install
 
@@ -23,6 +31,23 @@ Full instructions, settings and admin commands are in [`BF3-BotMod-beta/README.t
 
 Note: the per-map navigation data (over 100 MB) ships only in the release zip, not in this repository.
 
+---
+
 ## Internal names
 
 The files keep their old internal names (`BotModCore.dll`, the `BotMod` folder, `BotMod_*.txt`), so existing installs and settings carry over when you update.
+
+---
+
+## Building from Source (Arch Linux and MinGW-w64)
+
+### 1. Install Dependency
+```bash
+sudo pacman -S mingw-w64-gcc
+```
+
+### 2. Compile `BotModCore.dll`
+```bash
+mkdir out
+i686-w64-mingw32-gcc -O1 -mstackrealign -mno-sse -mno-sse2 -fno-strict-aliasing -fno-omit-frame-pointer -Wall -shared -static-libgcc -o out/BotModCore.dll src/core.c src/nav.c src/chat.c -lws2_32
+```
